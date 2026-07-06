@@ -1,0 +1,140 @@
+@import "tailwindcss";
+
+@theme {
+  /* charcoal canvas + sidebar (from Figma) */
+  --color-ink-950: #16181d;
+  --color-ink-900: #1b1d23;
+  --color-ink-800: #23262e;
+  --color-ink-700: #2e323c;
+
+  /* headings / body */
+  --color-navy-900: #1f2533;
+  --color-navy-700: #3a4356;
+  --color-mute-500: #77838f;
+  --color-mute-400: #9aa5b1;
+  --color-mute-300: #c3cad2;
+
+  /* accent — bright blue (active bar / links) */
+  --color-azure-50: #eef3fe;
+  --color-azure-100: #e2eafd;
+  --color-azure-200: #cddcfc;
+  --color-azure-500: #3a6ff7;
+  --color-azure-600: #2f5ede;
+  --color-azure-700: #274ec0;
+
+  /* progress green */
+  --color-mint-100: #def5ec;
+  --color-mint-500: #29c293;
+  --color-mint-600: #1fa87d;
+
+  /* squircle tile colors */
+  --color-tile-blue: #12a4ed;
+  --color-tile-purple: #b52bd0;
+  --color-tile-orange: #f7a325;
+  --color-tile-red: #f4587a;
+  --color-tile-teal: #1fbfa8;
+
+  --font-sans: var(--font-nunito), ui-sans-serif, system-ui, sans-serif;
+
+  --shadow-panel: 0 20px 60px -20px rgb(22 24 29 / 0.45);
+  --shadow-lift: 0 12px 28px -12px rgb(31 37 51 / 0.18);
+}
+
+body {
+  @apply bg-ink-900 text-navy-900 antialiased;
+  font-feature-settings: "ss01";
+}
+
+::selection {
+  background: var(--color-azure-100);
+}
+
+/* ─────────────────────────── motion ─────────────────────────── */
+
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(16px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+@keyframes scale-in {
+  from { opacity: 0; transform: scale(0.94); }
+  to   { opacity: 1; transform: scale(1); }
+}
+
+@keyframes grow-bar {
+  from { transform: scaleY(0); }
+  to   { transform: scaleY(1); }
+}
+
+@keyframes fill-across {
+  from { width: 0; }
+}
+
+@keyframes float-slow {
+  0%, 100% { transform: translate(0, 0) rotate(0deg); }
+  33%      { transform: translate(14px, -18px) rotate(3deg); }
+  66%      { transform: translate(-10px, 10px) rotate(-3deg); }
+}
+
+@keyframes shake {
+  10%, 90% { transform: translateX(-1px); }
+  20%, 80% { transform: translateX(2px); }
+  30%, 50%, 70% { transform: translateX(-4px); }
+  40%, 60% { transform: translateX(4px); }
+}
+
+@keyframes pulse-badge {
+  0%, 100% { transform: scale(1); }
+  50%      { transform: scale(1.12); }
+}
+
+.anim-fade-up   { animation: fade-up 0.55s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.anim-fade-in   { animation: fade-in 0.6s ease both; }
+.anim-scale-in  { animation: scale-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.anim-shake     { animation: shake 0.5s ease both; }
+
+.anim-bar {
+  transform-origin: bottom;
+  animation: grow-bar 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.anim-fill {
+  animation: fill-across 1s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* stagger helpers — apply alongside an anim-* class */
+.d-1 { animation-delay: 0.05s; }
+.d-2 { animation-delay: 0.1s; }
+.d-3 { animation-delay: 0.16s; }
+.d-4 { animation-delay: 0.22s; }
+.d-5 { animation-delay: 0.28s; }
+.d-6 { animation-delay: 0.34s; }
+.d-7 { animation-delay: 0.4s; }
+.d-8 { animation-delay: 0.46s; }
+
+/* list rows appear one after another (children of .stagger-list) */
+.stagger-list > * { animation: fade-up 0.5s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.stagger-list > *:nth-child(1)  { animation-delay: 0.04s; }
+.stagger-list > *:nth-child(2)  { animation-delay: 0.09s; }
+.stagger-list > *:nth-child(3)  { animation-delay: 0.14s; }
+.stagger-list > *:nth-child(4)  { animation-delay: 0.19s; }
+.stagger-list > *:nth-child(5)  { animation-delay: 0.24s; }
+.stagger-list > *:nth-child(6)  { animation-delay: 0.29s; }
+.stagger-list > *:nth-child(7)  { animation-delay: 0.34s; }
+.stagger-list > *:nth-child(8)  { animation-delay: 0.39s; }
+.stagger-list > *:nth-child(9)  { animation-delay: 0.44s; }
+.stagger-list > *:nth-child(10) { animation-delay: 0.49s; }
+.stagger-list > *:nth-child(n + 11) { animation-delay: 0.54s; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,453 @@
+// AI LegalOS — core schema. One database per firm (fully isolated deployments),
+// so no tenant column is needed anywhere.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ────────────────────────────────────────────────────────────── enums ──
+
+enum Role {
+  PARTNER
+  SENIOR_LAWYER
+  ASSOCIATE
+  PARALEGAL
+  ADMIN
+  ACCOUNTANT
+}
+
+enum ClientType {
+  INDIVIDUAL
+  COMPANY
+}
+
+enum CaseType {
+  CIVIL
+  CRIMINAL
+  FAMILY
+  CORPORATE
+  TAX
+  LABOUR
+  CONSTITUTIONAL
+  BANKING
+  PROPERTY
+  OTHER
+}
+
+enum CaseStatus {
+  ACTIVE
+  ON_HOLD
+  DECIDED
+  CLOSED
+  APPEAL
+}
+
+enum CaseEventType {
+  CASE_OPENED
+  FIR_REGISTERED
+  PETITION_FILED
+  BAIL_APPLICATION
+  HEARING
+  EVIDENCE_SUBMITTED
+  WITNESS_STATEMENT
+  ORDER_PASSED
+  JUDGMENT
+  APPEAL_FILED
+  DOCUMENT_ADDED
+  NOTE_ADDED
+  STATUS_CHANGED
+  OTHER
+}
+
+enum HearingStatus {
+  SCHEDULED
+  ATTENDED
+  ADJOURNED
+  CANCELLED
+}
+
+enum DeadlineType {
+  FILING
+  LIMITATION
+  COURT_DIRECTION
+  CLIENT_FOLLOW_UP
+  PAYMENT
+  OTHER
+}
+
+enum DeadlineStatus {
+  PENDING
+  DONE
+  MISSED
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  DONE
+  CANCELLED
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum Visibility {
+  INTERNAL
+  CLIENT_SHARED
+}
+
+enum InvoiceStatus {
+  DRAFT
+  SENT
+  PARTIALLY_PAID
+  PAID
+  VOID
+}
+
+enum MessageChannel {
+  EMAIL
+  SMS
+  WHATSAPP
+}
+
+enum MessageStatus {
+  QUEUED
+  SENT
+  FAILED
+}
+
+// ─────────────────────────────────────────────────────────── firm ──
+
+model FirmSettings {
+  id        Int      @id @default(1)
+  name      String
+  address   String?
+  phone     String?
+  email     String?
+  timezone  String   @default("Asia/Karachi")
+  currency  String   @default("PKR")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ─────────────────────────────────────────────────────────── people ──
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  phone        String?
+  role         Role     @default(ASSOCIATE)
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  caseAssignments CaseAssignment[]
+  hearings        Hearing[]        @relation("HearingAssignee")
+  tasksAssigned   Task[]           @relation("TaskAssignee")
+  tasksCreated    Task[]           @relation("TaskCreator")
+  timeEntries     TimeEntry[]
+  notes           Note[]
+  documents       Document[]
+  caseEvents      CaseEvent[]
+  auditLogs       AuditLog[]
+}
+
+model Client {
+  id            String     @id @default(cuid())
+  name          String
+  type          ClientType @default(INDIVIDUAL)
+  cnic          String? // national ID / registration no.
+  email         String?
+  phone         String?
+  whatsapp      String?
+  address       String?
+  notes         String?
+  portalEnabled Boolean    @default(false)
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  cases     Case[]
+  invoices  Invoice[]
+  documents Document[]
+}
+
+// ─────────────────────────────────────────────────────────── cases ──
+
+model Case {
+  id              String     @id @default(cuid())
+  caseNumber      String     @unique // firm's internal number
+  courtCaseNumber String? // number assigned by the court
+  title           String
+  type            CaseType   @default(CIVIL)
+  status          CaseStatus @default(ACTIVE)
+  court           String? // e.g. "Lahore High Court"
+  judge           String?
+  city            String?
+  description     String?
+  opposingParty   String?
+  opposingCounsel String?
+  filedAt         DateTime?
+  closedAt        DateTime?
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  clientId String
+  client   Client @relation(fields: [clientId], references: [id])
+
+  assignments CaseAssignment[]
+  events      CaseEvent[]
+  hearings    Hearing[]
+  deadlines   Deadline[]
+  documents   Document[]
+  tasks       Task[]
+  timeEntries TimeEntry[]
+  notes       Note[]
+  invoices    Invoice[]
+  messages    MessageLog[]
+
+  @@index([status])
+  @@index([clientId])
+}
+
+model CaseAssignment {
+  id     String  @id @default(cuid())
+  caseId String
+  userId String
+  lead   Boolean @default(false)
+
+  case Case @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([caseId, userId])
+}
+
+// The auto-built timeline: every meaningful action becomes a CaseEvent.
+model CaseEvent {
+  id          String        @id @default(cuid())
+  caseId      String
+  type        CaseEventType
+  title       String
+  description String?
+  date        DateTime      @default(now())
+  createdById String?
+  createdAt   DateTime      @default(now())
+
+  case      Case  @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  createdBy User? @relation(fields: [createdById], references: [id])
+
+  @@index([caseId, date])
+}
+
+model Hearing {
+  id              String        @id @default(cuid())
+  caseId          String
+  date            DateTime
+  court           String?
+  judge           String?
+  purpose         String? // e.g. "Arguments", "Evidence", "Framing of issues"
+  outcome         String?
+  status          HearingStatus @default(SCHEDULED)
+  assignedToId    String?
+  nextHearingDate DateTime?
+  reminderSentAt  DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  case       Case  @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  assignedTo User? @relation("HearingAssignee", fields: [assignedToId], references: [id])
+
+  @@index([date])
+  @@index([caseId])
+}
+
+model Deadline {
+  id              String         @id @default(cuid())
+  caseId          String
+  title           String
+  type            DeadlineType   @default(FILING)
+  dueAt           DateTime
+  status          DeadlineStatus @default(PENDING)
+  notes           String?
+  remindDaysBefore Int           @default(3)
+  reminderSentAt  DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  case Case @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@index([dueAt, status])
+  @@index([caseId])
+}
+
+// ──────────────────────────────────────────────────────── documents ──
+
+model Document {
+  id            String     @id @default(cuid())
+  title         String
+  fileKey       String // S3/MinIO object key
+  mimeType      String
+  size          Int
+  visibility    Visibility @default(INTERNAL)
+  caseId        String?
+  clientId      String?
+  uploadedById  String?
+  extractedText String? // populated by worker (Phase 2: OCR/parse → AI)
+  createdAt     DateTime   @default(now())
+
+  case       Case?   @relation(fields: [caseId], references: [id], onDelete: SetNull)
+  client     Client? @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  uploadedBy User?   @relation(fields: [uploadedById], references: [id])
+
+  @@index([caseId])
+}
+
+// ──────────────────────────────────────────────────────────── work ──
+
+model Task {
+  id          String     @id @default(cuid())
+  title       String
+  description String?
+  status      TaskStatus @default(TODO)
+  priority    Priority   @default(MEDIUM)
+  dueAt       DateTime?
+  caseId      String?
+  assigneeId  String?
+  createdById String?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  case      Case? @relation(fields: [caseId], references: [id], onDelete: SetNull)
+  assignee  User? @relation("TaskAssignee", fields: [assigneeId], references: [id])
+  createdBy User? @relation("TaskCreator", fields: [createdById], references: [id])
+
+  @@index([assigneeId, status])
+}
+
+model Note {
+  id         String     @id @default(cuid())
+  caseId     String
+  authorId   String?
+  body       String
+  visibility Visibility @default(INTERNAL)
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+
+  case   Case  @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  author User? @relation(fields: [authorId], references: [id])
+
+  @@index([caseId])
+}
+
+// ─────────────────────────────────────────────────────────── billing ──
+
+model TimeEntry {
+  id        String   @id @default(cuid())
+  userId    String
+  caseId    String
+  activity  String // "Drafting", "Court appearance", "Call", "Meeting"…
+  minutes   Int
+  billable  Boolean  @default(true)
+  rate      Decimal? @db.Decimal(12, 2) // per hour, PKR
+  date      DateTime @default(now())
+  notes     String?
+  invoiceLineId String?
+  createdAt DateTime @default(now())
+
+  user        User         @relation(fields: [userId], references: [id])
+  case        Case         @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  invoiceLine InvoiceLine? @relation(fields: [invoiceLineId], references: [id])
+
+  @@index([caseId])
+  @@index([userId, date])
+}
+
+model Invoice {
+  id        String        @id @default(cuid())
+  number    String        @unique
+  clientId  String
+  caseId    String?
+  status    InvoiceStatus @default(DRAFT)
+  currency  String        @default("PKR")
+  issuedAt  DateTime?
+  dueAt     DateTime?
+  total     Decimal       @default(0) @db.Decimal(14, 2)
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  client   Client        @relation(fields: [clientId], references: [id])
+  case     Case?         @relation(fields: [caseId], references: [id], onDelete: SetNull)
+  lines    InvoiceLine[]
+  payments Payment[]
+}
+
+model InvoiceLine {
+  id          String  @id @default(cuid())
+  invoiceId   String
+  description String
+  quantity    Decimal @default(1) @db.Decimal(10, 2)
+  unitPrice   Decimal @default(0) @db.Decimal(14, 2)
+  amount      Decimal @default(0) @db.Decimal(14, 2)
+
+  invoice     Invoice     @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  timeEntries TimeEntry[]
+}
+
+model Payment {
+  id         String   @id @default(cuid())
+  invoiceId  String
+  amount     Decimal  @db.Decimal(14, 2)
+  method     String? // cash, bank transfer, cheque
+  reference  String?
+  receivedAt DateTime @default(now())
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+}
+
+// ──────────────────────────────────────────────────────── messaging ──
+
+model MessageLog {
+  id         String         @id @default(cuid())
+  channel    MessageChannel
+  recipient  String // phone or email
+  template   String? // template name (WhatsApp requires approved templates)
+  body       String
+  status     MessageStatus  @default(QUEUED)
+  providerId String? // id returned by provider
+  error      String?
+  caseId     String?
+  sentAt     DateTime?
+  createdAt  DateTime       @default(now())
+
+  case Case? @relation(fields: [caseId], references: [id], onDelete: SetNull)
+
+  @@index([status])
+}
+
+// ─────────────────────────────────────────────────────────── audit ──
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  action     String // "case.create", "document.download", "user.login"…
+  entityType String?
+  entityId   String?
+  meta       Json?
+  ip         String?
+  createdAt  DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}
