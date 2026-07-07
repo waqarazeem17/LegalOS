@@ -1,5 +1,11 @@
 // AI LegalOS — core schema. One database per firm (fully isolated deployments),
 // so no tenant column is needed anywhere.
+//
+// Access model (see AI_LegalOS_Roles_and_Database_Spec):
+// - 7 roles, exactly one per user; only ADMIN creates users (no self-registration)
+// - users are never deleted — `active` flag instead
+// - lawyers/paralegals only reach assigned cases; clients only their own
+// - authorization enforced server-side; important actions land in AuditLog
 
 generator client {
   provider = "prisma-client-js"
@@ -13,12 +19,13 @@ datasource db {
 // ────────────────────────────────────────────────────────────── enums ──
 
 enum Role {
-  PARTNER
-  SENIOR_LAWYER
-  ASSOCIATE
-  PARALEGAL
   ADMIN
-  ACCOUNTANT
+  PARTNER
+  LAWYER
+  PARALEGAL
+  RECEPTIONIST
+  FINANCE
+  CLIENT
 }
 
 enum ClientType {
@@ -125,18 +132,33 @@ enum MessageStatus {
   FAILED
 }
 
+enum AppointmentStatus {
+  SCHEDULED
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+enum IntakeStatus {
+  NEW
+  IN_REVIEW
+  CONVERTED
+  REJECTED
+}
+
 // ─────────────────────────────────────────────────────────── firm ──
 
 model FirmSettings {
-  id        Int      @id @default(1)
-  name      String
-  address   String?
-  phone     String?
-  email     String?
-  timezone  String   @default("Asia/Karachi")
-  currency  String   @default("PKR")
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id         Int      @id @default(1)
+  name       String
+  address    String?
+  phone      String?
+  email      String?
+  casePrefix String   @default("CASE")
+  timezone   String   @default("Asia/Karachi")
+  currency   String   @default("PKR")
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 }
 
 // ─────────────────────────────────────────────────────────── people ──
@@ -145,22 +167,42 @@ model User {
   id           String   @id @default(cuid())
   email        String   @unique
   passwordHash String
-  name         String
+  firstName    String
+  lastName     String
+  cnic         String?  @unique
   phone        String?
-  role         Role     @default(ASSOCIATE)
+  role         Role
   active       Boolean  @default(true)
+  // True until the user sets their own password (admin-issued temp passwords force this).
+  mustChangePassword Boolean @default(true)
+  // CLIENT-role users are linked to the Client record they belong to.
+  clientId     String?
+  client       Client?  @relation("ClientPortalUsers", fields: [clientId], references: [id])
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  caseAssignments CaseAssignment[]
-  hearings        Hearing[]        @relation("HearingAssignee")
-  tasksAssigned   Task[]           @relation("TaskAssignee")
-  tasksCreated    Task[]           @relation("TaskCreator")
-  timeEntries     TimeEntry[]
-  notes           Note[]
-  documents       Document[]
-  caseEvents      CaseEvent[]
-  auditLogs       AuditLog[]
+  caseAssignments     CaseAssignment[] @relation("AssignmentUser")
+  assignmentsMade     CaseAssignment[] @relation("AssignmentBy")
+  casesCreated        Case[]           @relation("CaseCreator")
+  casesSupervised     Case[]           @relation("CasePartner")
+  clientsCreated      Client[]         @relation("ClientCreator")
+  hearings            Hearing[]        @relation("HearingAssignee")
+  tasksAssigned       Task[]           @relation("TaskAssignee")
+  tasksCreated        Task[]           @relation("TaskCreator")
+  timeEntries         TimeEntry[]
+  notes               Note[]
+  documents           Document[]
+  caseEvents          CaseEvent[]
+  auditLogs           AuditLog[]
+  invoicesCreated     Invoice[]        @relation("InvoiceCreator")
+  paymentsReceived    Payment[]        @relation("PaymentReceiver")
+  messagesSent        Message[]        @relation("MessageSender")
+  messagesReceived    Message[]        @relation("MessageReceiver")
+  appointmentsWith    Appointment[]    @relation("AppointmentWith")
+  appointmentsCreated Appointment[]    @relation("AppointmentCreator")
+  intakesCreated      Intake[]         @relation("IntakeCreator")
+  checklistAssigned   ChecklistItem[]  @relation("ChecklistAssignee")
+  checklistCreated    ChecklistItem[]  @relation("ChecklistCreator")
 }
 
 model Client {
@@ -173,13 +215,17 @@ model Client {
   whatsapp      String?
   address       String?
   notes         String?
-  portalEnabled Boolean    @default(false)
+  createdById   String?
+  createdBy     User?      @relation("ClientCreator", fields: [createdById], references: [id])
   createdAt     DateTime   @default(now())
   updatedAt     DateTime   @updatedAt
 
-  cases     Case[]
-  invoices  Invoice[]
-  documents Document[]
+  cases       Case[]
+  invoices    Invoice[]
+  documents   Document[]
+  portalUsers User[]        @relation("ClientPortalUsers")
+  appointments Appointment[]
+  intakes     Intake[]      @relation("IntakeConvertedClient")
 }
 
 // ─────────────────────────────────────────────────────────── cases ──
@@ -199,6 +245,10 @@ model Case {
   opposingCounsel String?
   filedAt         DateTime?
   closedAt        DateTime?
+  createdById     String?
+  createdBy       User?      @relation("CaseCreator", fields: [createdById], references: [id])
+  partnerId       String? // supervising partner
+  partner         User?      @relation("CasePartner", fields: [partnerId], references: [id])
   createdAt       DateTime   @default(now())
   updatedAt       DateTime   @updatedAt
 
@@ -214,20 +264,25 @@ model Case {
   timeEntries TimeEntry[]
   notes       Note[]
   invoices    Invoice[]
-  messages    MessageLog[]
+  messageLogs MessageLog[]
+  messages    Message[]
+  checklist   ChecklistItem[]
 
   @@index([status])
   @@index([clientId])
 }
 
 model CaseAssignment {
-  id     String  @id @default(cuid())
-  caseId String
-  userId String
-  lead   Boolean @default(false)
+  id           String   @id @default(cuid())
+  caseId       String
+  userId       String
+  lead         Boolean  @default(false)
+  assignedById String?
+  assignedAt   DateTime @default(now())
 
-  case Case @relation(fields: [caseId], references: [id], onDelete: Cascade)
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  case       Case  @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  user       User  @relation("AssignmentUser", fields: [userId], references: [id])
+  assignedBy User? @relation("AssignmentBy", fields: [assignedById], references: [id])
 
   @@unique([caseId, userId])
 }
@@ -272,17 +327,17 @@ model Hearing {
 }
 
 model Deadline {
-  id              String         @id @default(cuid())
-  caseId          String
-  title           String
-  type            DeadlineType   @default(FILING)
-  dueAt           DateTime
-  status          DeadlineStatus @default(PENDING)
-  notes           String?
-  remindDaysBefore Int           @default(3)
-  reminderSentAt  DateTime?
-  createdAt       DateTime       @default(now())
-  updatedAt       DateTime       @updatedAt
+  id               String         @id @default(cuid())
+  caseId           String
+  title            String
+  type             DeadlineType   @default(FILING)
+  dueAt            DateTime
+  status           DeadlineStatus @default(PENDING)
+  notes            String?
+  remindDaysBefore Int            @default(3)
+  reminderSentAt   DateTime?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
 
   case Case @relation(fields: [caseId], references: [id], onDelete: Cascade)
 
@@ -298,6 +353,7 @@ model Document {
   fileKey       String // S3/MinIO object key
   mimeType      String
   size          Int
+  type          String? // petition / evidence / order / affidavit / …
   visibility    Visibility @default(INTERNAL)
   caseId        String?
   clientId      String?
@@ -349,20 +405,37 @@ model Note {
   @@index([caseId])
 }
 
+model ChecklistItem {
+  id           String   @id @default(cuid())
+  caseId       String
+  title        String
+  done         Boolean  @default(false)
+  assignedToId String?
+  createdById  String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  case       Case  @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  assignedTo User? @relation("ChecklistAssignee", fields: [assignedToId], references: [id])
+  createdBy  User? @relation("ChecklistCreator", fields: [createdById], references: [id])
+
+  @@index([caseId])
+}
+
 // ─────────────────────────────────────────────────────────── billing ──
 
 model TimeEntry {
-  id        String   @id @default(cuid())
-  userId    String
-  caseId    String
-  activity  String // "Drafting", "Court appearance", "Call", "Meeting"…
-  minutes   Int
-  billable  Boolean  @default(true)
-  rate      Decimal? @db.Decimal(12, 2) // per hour, PKR
-  date      DateTime @default(now())
-  notes     String?
+  id            String   @id @default(cuid())
+  userId        String
+  caseId        String
+  activity      String // "Drafting", "Court appearance", "Call", "Meeting"…
+  minutes       Int
+  billable      Boolean  @default(true)
+  rate          Decimal? @db.Decimal(12, 2) // per hour, PKR
+  date          DateTime @default(now())
+  notes         String?
   invoiceLineId String?
-  createdAt DateTime @default(now())
+  createdAt     DateTime @default(now())
 
   user        User         @relation(fields: [userId], references: [id])
   case        Case         @relation(fields: [caseId], references: [id], onDelete: Cascade)
@@ -373,17 +446,19 @@ model TimeEntry {
 }
 
 model Invoice {
-  id        String        @id @default(cuid())
-  number    String        @unique
-  clientId  String
-  caseId    String?
-  status    InvoiceStatus @default(DRAFT)
-  currency  String        @default("PKR")
-  issuedAt  DateTime?
-  dueAt     DateTime?
-  total     Decimal       @default(0) @db.Decimal(14, 2)
-  createdAt DateTime      @default(now())
-  updatedAt DateTime      @updatedAt
+  id          String        @id @default(cuid())
+  number      String        @unique
+  clientId    String
+  caseId      String?
+  status      InvoiceStatus @default(DRAFT)
+  currency    String        @default("PKR")
+  issuedAt    DateTime?
+  dueAt       DateTime?
+  total       Decimal       @default(0) @db.Decimal(14, 2)
+  createdById String?
+  createdBy   User?         @relation("InvoiceCreator", fields: [createdById], references: [id])
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
 
   client   Client        @relation(fields: [clientId], references: [id])
   case     Case?         @relation(fields: [caseId], references: [id], onDelete: SetNull)
@@ -404,17 +479,80 @@ model InvoiceLine {
 }
 
 model Payment {
-  id         String   @id @default(cuid())
-  invoiceId  String
-  amount     Decimal  @db.Decimal(14, 2)
-  method     String? // cash, bank transfer, cheque
-  reference  String?
-  receivedAt DateTime @default(now())
+  id           String   @id @default(cuid())
+  invoiceId    String
+  amount       Decimal  @db.Decimal(14, 2)
+  method       String? // cash, bank transfer, cheque
+  reference    String?
+  receivedById String?
+  receivedBy   User?    @relation("PaymentReceiver", fields: [receivedById], references: [id])
+  receivedAt   DateTime @default(now())
 
   invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
 }
 
-// ──────────────────────────────────────────────────────── messaging ──
+// ─────────────────────────────────────────────────── internal messages ──
+
+model Message {
+  id         String    @id @default(cuid())
+  senderId   String
+  receiverId String
+  caseId     String?
+  body       String
+  readAt     DateTime?
+  createdAt  DateTime  @default(now())
+
+  sender   User  @relation("MessageSender", fields: [senderId], references: [id])
+  receiver User  @relation("MessageReceiver", fields: [receiverId], references: [id])
+  case     Case? @relation(fields: [caseId], references: [id], onDelete: SetNull)
+
+  @@index([senderId, receiverId])
+  @@index([receiverId, readAt])
+}
+
+// ───────────────────────────────────────────────── reception desk ──
+
+model Appointment {
+  id           String            @id @default(cuid())
+  clientId     String?
+  contactName  String // for walk-ins not yet registered
+  contactPhone String?
+  withUserId   String? // lawyer/partner the appointment is with
+  scheduledAt  DateTime
+  purpose      String?
+  status       AppointmentStatus @default(SCHEDULED)
+  createdById  String?
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+
+  client    Client? @relation(fields: [clientId], references: [id])
+  withUser  User?   @relation("AppointmentWith", fields: [withUserId], references: [id])
+  createdBy User?   @relation("AppointmentCreator", fields: [createdById], references: [id])
+
+  @@index([scheduledAt])
+}
+
+model Intake {
+  id                String       @id @default(cuid())
+  fullName          String
+  cnic              String?
+  phone             String?
+  email             String?
+  matterType        String?
+  summary           String
+  status            IntakeStatus @default(NEW)
+  createdById       String?
+  convertedClientId String?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  createdBy       User?   @relation("IntakeCreator", fields: [createdById], references: [id])
+  convertedClient Client? @relation("IntakeConvertedClient", fields: [convertedClientId], references: [id])
+
+  @@index([status])
+}
+
+// ──────────────────────────────────── outbound notifications (worker) ──
 
 model MessageLog {
   id         String         @id @default(cuid())

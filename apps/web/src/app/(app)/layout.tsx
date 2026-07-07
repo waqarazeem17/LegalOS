@@ -16,9 +16,16 @@ function initials(name: string): string {
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const session = await auth();
   if (!session?.user) redirect("/login");
-  const user = session.user as { id?: string; name?: string | null; email?: string | null; role?: string };
+  const user = session.user as {
+    id?: string;
+    name?: string | null;
+    email?: string | null;
+    role?: string;
+    clientId?: string | null;
+    mustChangePassword?: boolean;
+  };
+  if (user.mustChangePassword) redirect("/change-password");
 
-  // Notification count = hearings today + deadlines due in 3 days.
   const dayStart = new Date();
   dayStart.setHours(0, 0, 0, 0);
   const dayEnd = new Date(dayStart);
@@ -26,9 +33,24 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const soon = new Date(dayStart);
   soon.setDate(soon.getDate() + 3);
 
-  const [hearingsToday, deadlinesSoon] = await Promise.all([
-    prisma.hearing.count({ where: { status: "SCHEDULED", date: { gte: dayStart, lt: dayEnd } } }),
-    prisma.deadline.count({ where: { status: "PENDING", dueAt: { gte: dayStart, lt: soon } } }),
+  // Scope the notification badge like everything else.
+  const caseScope =
+    user.role === "LAWYER" || user.role === "PARALEGAL"
+      ? { case: { assignments: { some: { userId: user.id! } } } }
+      : user.role === "CLIENT"
+        ? { case: { clientId: user.clientId ?? "__none__" } }
+        : {};
+
+  const [firm, hearingsToday, deadlinesSoon] = await Promise.all([
+    prisma.firmSettings.findUnique({ where: { id: 1 } }),
+    prisma.hearing.count({
+      where: { status: "SCHEDULED", date: { gte: dayStart, lt: dayEnd }, ...caseScope },
+    }),
+    user.role === "CLIENT" || user.role === "RECEPTIONIST" || user.role === "FINANCE"
+      ? Promise.resolve(0)
+      : prisma.deadline.count({
+          where: { status: "PENDING", dueAt: { gte: dayStart, lt: soon }, ...caseScope },
+        }),
   ]);
   const notifications = hearingsToday + deadlinesSoon;
 
@@ -41,9 +63,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <div className="flex min-h-screen bg-ink-900">
       {/* ── sidebar ── */}
       <aside className="fixed inset-y-0 left-0 z-20 flex w-64 flex-col text-white">
-        <div className="px-8 pb-10 pt-10">
+        <div className="px-8 pb-6 pt-8">
           <div className="anim-scale-in relative inline-block">
-            <div className="flex h-[72px] w-[72px] items-center justify-center rounded-[22px] bg-gradient-to-br from-azure-500 to-azure-700 text-2xl font-black shadow-lift">
+            <div className="flex h-[64px] w-[64px] items-center justify-center rounded-[20px] bg-gradient-to-br from-azure-500 to-azure-700 text-xl font-black shadow-lift">
               {initials(user.name ?? "U")}
             </div>
             {notifications > 0 && (
@@ -56,26 +78,31 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               </span>
             )}
           </div>
-          <h2 className="anim-fade-up d-1 mt-5 text-[26px] font-black leading-tight tracking-tight">
-            {user.name?.split(" ").slice(0, 2).join(" ")}
+          <h2 className="anim-fade-up d-1 mt-4 text-[22px] font-black leading-tight tracking-tight">
+            {user.name}
           </h2>
-          <p className="anim-fade-up d-2 mt-0.5 text-sm font-semibold text-mute-500">
+          <p className="anim-fade-up d-2 mt-0.5 truncate text-[13px] font-semibold text-mute-500">
             {user.email}
           </p>
         </div>
 
-        <SidebarNav />
+        <SidebarNav role={user.role ?? ""} />
 
-        <div className="mt-auto px-8 pb-8">
-          <div className="anim-fade-up d-8 border-t border-ink-700 pt-5">
-            <div className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-mute-500">
-              {user.role?.replace("_", " ")}
+        <div className="mt-auto px-8 pb-6">
+          <div className="anim-fade-up d-8 border-t border-ink-700 pt-4">
+            <div className="truncate text-[11px] font-extrabold uppercase tracking-[0.14em] text-mute-500">
+              {user.role?.replace("_", " ")} · {firm?.name ?? "LegalOS"}
             </div>
-            <form action={logout} className="mt-1.5">
-              <button className="text-sm font-bold text-mute-400 transition-colors duration-200 hover:text-white">
-                Sign out →
-              </button>
-            </form>
+            <div className="mt-1.5 flex items-center gap-3">
+              <a href="/change-password" className="text-sm font-bold text-mute-400 transition-colors duration-200 hover:text-white">
+                Change password
+              </a>
+              <form action={logout}>
+                <button className="text-sm font-bold text-mute-400 transition-colors duration-200 hover:text-white">
+                  Sign out →
+                </button>
+              </form>
+            </div>
           </div>
         </div>
       </aside>

@@ -1,5 +1,12 @@
 const TZ = process.env.TZ || "Asia/Karachi";
 
+export function userName(
+  u: { firstName: string; lastName: string } | null | undefined
+): string {
+  if (!u) return "—";
+  return `${u.firstName} ${u.lastName}`.trim();
+}
+
 export function fmtDate(d: Date | string | null | undefined): string {
   if (!d) return "—";
   return new Intl.DateTimeFormat("en-PK", {

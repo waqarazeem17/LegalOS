@@ -4,14 +4,14 @@ import { auth, signIn } from "@/auth";
 import { LoginForm } from "./login-form";
 import { LoginVideo } from "./login-video";
 
-const FIRM_NAME = process.env.FIRM_NAME || "Demo Law Associates";
+const FIRM_NAME = process.env.FIRM_NAME || "LegalOS";
 
 export default async function LoginPage(props: {
-  searchParams: Promise<{ error?: string; callbackUrl?: string }>;
+  searchParams: Promise<{ error?: string; callbackUrl?: string; passwordChanged?: string }>;
 }) {
   const session = await auth();
   if (session?.user) redirect("/");
-  const { error } = await props.searchParams;
+  const { error, passwordChanged } = await props.searchParams;
 
   async function login(formData: FormData) {
     "use server";
@@ -104,6 +104,13 @@ export default async function LoginPage(props: {
               Use your firm credentials to access the workspace.
             </p>
           </div>
+
+          {passwordChanged && (
+            <p className="anim-fade-up mt-6 flex items-center gap-2 rounded-2xl bg-mint-100 px-4 py-3 text-sm font-bold text-mint-600">
+              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-mint-500 text-[11px] text-white">✓</span>
+              Password updated — sign in with your new password.
+            </p>
+          )}
 
           <div className="anim-fade-up d-3 mt-9">
             <LoginForm action={login} error={error} />

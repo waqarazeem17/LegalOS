@@ -1,21 +1,33 @@
 import Link from "next/link";
 import { prisma } from "@legalos/db";
-import { requireUser } from "@/lib/rbac";
+import { caseAccessWhere, requireUser } from "@/lib/rbac";
 import { createTask, setTaskStatus } from "@/lib/actions";
 import { Badge, Card, EmptyState, Field, PageHeader, SubmitButton, inputCls } from "@/components/ui";
-import { fmtDate, relativeDays } from "@/lib/format";
+import { fmtDate, relativeDays, userName } from "@/lib/format";
 
 export default async function TasksPage() {
-  await requireUser("case.read");
+  const user = await requireUser("task.write");
 
   const [tasks, users, cases] = await Promise.all([
     prisma.task.findMany({
-      where: { status: { not: "CANCELLED" } },
+      where: {
+        status: { not: "CANCELLED" },
+        OR: [
+          { case: caseAccessWhere(user) },
+          { caseId: null, OR: [{ assigneeId: user.id }, { createdById: user.id }] },
+        ],
+      },
       include: { assignee: true, case: true },
       orderBy: [{ status: "asc" }, { priority: "desc" }, { dueAt: "asc" }],
     }),
-    prisma.user.findMany({ where: { active: true }, orderBy: { name: "asc" } }),
-    prisma.case.findMany({ where: { status: "ACTIVE" }, orderBy: { caseNumber: "asc" } }),
+    prisma.user.findMany({
+      where: { active: true, role: { in: ["ADMIN", "PARTNER", "LAWYER", "PARALEGAL"] } },
+      orderBy: { firstName: "asc" },
+    }),
+    prisma.case.findMany({
+      where: { status: "ACTIVE", ...caseAccessWhere(user) },
+      orderBy: { caseNumber: "asc" },
+    }),
   ]);
 
   const open = tasks.filter((t) => t.status !== "DONE");
@@ -47,7 +59,7 @@ export default async function TasksPage() {
             <select name="assigneeId" className={inputCls} defaultValue="">
               <option value="">—</option>
               {users.map((u) => (
-                <option key={u.id} value={u.id}>{u.name}</option>
+                <option key={u.id} value={u.id}>{userName(u)}</option>
               ))}
             </select>
           </Field>
@@ -72,7 +84,7 @@ export default async function TasksPage() {
                 <div className="min-w-0">
                   <div className="font-extrabold text-navy-900">{t.title}</div>
                   <div className="mt-0.5 text-xs font-bold text-mute-400">
-                    {t.assignee?.name ?? "Unassigned"}
+                    {t.assignee ? userName(t.assignee) : "Unassigned"}
                     {t.case && (
                       <>
                         {" · "}

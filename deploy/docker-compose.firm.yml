@@ -36,6 +36,10 @@ services:
       DATABASE_URL: postgresql://legalos:${POSTGRES_PASSWORD}@postgres:5432/legalos
       REDIS_URL: redis://redis:6379
       TZ: Asia/Karachi
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      WHATSAPP_ACCESS_TOKEN: ${WHATSAPP_ACCESS_TOKEN:-}
+      WHATSAPP_TEMPLATE_NAME: ${WHATSAPP_TEMPLATE_NAME:-legalos_notification}
+      WHATSAPP_TEMPLATE_LANG: ${WHATSAPP_TEMPLATE_LANG:-en_US}
     depends_on:
       postgres:
         condition: service_healthy

@@ -34,7 +34,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           data: { userId: user.id, action: "user.login" },
         });
 
-        return { id: user.id, email: user.email, name: user.name, role: user.role };
+        return {
+          id: user.id,
+          email: user.email,
+          name: `${user.firstName} ${user.lastName}`.trim(),
+          role: user.role,
+          clientId: user.clientId,
+          mustChangePassword: user.mustChangePassword,
+        };
       },
     }),
   ],

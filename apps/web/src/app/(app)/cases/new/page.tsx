@@ -2,6 +2,7 @@ import { prisma } from "@legalos/db";
 import { requireUser } from "@/lib/rbac";
 import { createCase } from "@/lib/actions";
 import { Card, Field, PageHeader, SubmitButton, inputCls } from "@/components/ui";
+import { userName } from "@/lib/format";
 
 const CASE_TYPES = [
   "CIVIL", "CRIMINAL", "FAMILY", "CORPORATE", "TAX",
@@ -9,12 +10,16 @@ const CASE_TYPES = [
 ];
 
 export default async function NewCasePage() {
-  await requireUser("case.write");
-  const [clients, lawyers] = await Promise.all([
+  const user = await requireUser("case.assign");
+  const [clients, lawyers, partners] = await Promise.all([
     prisma.client.findMany({ orderBy: { name: "asc" } }),
     prisma.user.findMany({
-      where: { active: true, role: { in: ["PARTNER", "SENIOR_LAWYER", "ASSOCIATE"] } },
-      orderBy: { name: "asc" },
+      where: { active: true, role: { in: ["PARTNER", "LAWYER"] } },
+      orderBy: { firstName: "asc" },
+    }),
+    prisma.user.findMany({
+      where: { active: true, role: "PARTNER" },
+      orderBy: { firstName: "asc" },
     }),
   ]);
 
@@ -24,7 +29,7 @@ export default async function NewCasePage() {
       <Card className="max-w-2xl p-6">
         <form action={createCase} className="space-y-4">
           <Field label="Case title *">
-            <input name="title" required className={inputCls} placeholder="e.g. ABC Textiles vs XYZ Traders — Recovery suit" />
+            <input name="title" required className={inputCls} placeholder="e.g. Recovery suit — supply contract breach" />
           </Field>
 
           <div className="grid grid-cols-2 gap-4">
@@ -72,14 +77,24 @@ export default async function NewCasePage() {
             </Field>
           </div>
 
-          <Field label="Lead lawyer">
-            <select name="leadLawyerId" className={inputCls} defaultValue="">
-              <option value="">Assign to me</option>
-              {lawyers.map((l) => (
-                <option key={l.id} value={l.id}>{l.name}</option>
-              ))}
-            </select>
-          </Field>
+          <div className="grid grid-cols-2 gap-4">
+            <Field label="Lead lawyer">
+              <select name="leadLawyerId" className={inputCls} defaultValue="">
+                <option value="">Assign to me</option>
+                {lawyers.map((l) => (
+                  <option key={l.id} value={l.id}>{userName(l)} ({l.role})</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Supervising partner">
+              <select name="partnerId" className={inputCls} defaultValue={user.role === "PARTNER" ? user.id : ""}>
+                <option value="">—</option>
+                {partners.map((p) => (
+                  <option key={p.id} value={p.id}>{userName(p)}</option>
+                ))}
+              </select>
+            </Field>
+          </div>
 
           <Field label="Description">
             <textarea name="description" rows={3} className={inputCls} />

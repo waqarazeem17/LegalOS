@@ -1,5 +1,5 @@
 -- CreateEnum
-CREATE TYPE "Role" AS ENUM ('PARTNER', 'SENIOR_LAWYER', 'ASSOCIATE', 'PARALEGAL', 'ADMIN', 'ACCOUNTANT');
+CREATE TYPE "Role" AS ENUM ('ADMIN', 'PARTNER', 'LAWYER', 'PARALEGAL', 'RECEPTIONIST', 'FINANCE', 'CLIENT');
 
 -- CreateEnum
 CREATE TYPE "ClientType" AS ENUM ('INDIVIDUAL', 'COMPANY');
@@ -40,6 +40,12 @@ CREATE TYPE "MessageChannel" AS ENUM ('EMAIL', 'SMS', 'WHATSAPP');
 -- CreateEnum
 CREATE TYPE "MessageStatus" AS ENUM ('QUEUED', 'SENT', 'FAILED');
 
+-- CreateEnum
+CREATE TYPE "AppointmentStatus" AS ENUM ('SCHEDULED', 'COMPLETED', 'CANCELLED', 'NO_SHOW');
+
+-- CreateEnum
+CREATE TYPE "IntakeStatus" AS ENUM ('NEW', 'IN_REVIEW', 'CONVERTED', 'REJECTED');
+
 -- CreateTable
 CREATE TABLE "FirmSettings" (
     "id" INTEGER NOT NULL DEFAULT 1,
@@ -47,6 +53,7 @@ CREATE TABLE "FirmSettings" (
     "address" TEXT,
     "phone" TEXT,
     "email" TEXT,
+    "casePrefix" TEXT NOT NULL DEFAULT 'CASE',
     "timezone" TEXT NOT NULL DEFAULT 'Asia/Karachi',
     "currency" TEXT NOT NULL DEFAULT 'PKR',
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -60,10 +67,13 @@ CREATE TABLE "User" (
     "id" TEXT NOT NULL,
     "email" TEXT NOT NULL,
     "passwordHash" TEXT NOT NULL,
-    "name" TEXT NOT NULL,
+    "firstName" TEXT NOT NULL,
+    "lastName" TEXT NOT NULL,
+    "cnic" TEXT,
     "phone" TEXT,
-    "role" "Role" NOT NULL DEFAULT 'ASSOCIATE',
+    "role" "Role" NOT NULL,
     "active" BOOLEAN NOT NULL DEFAULT true,
+    "clientId" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
@@ -81,7 +91,7 @@ CREATE TABLE "Client" (
     "whatsapp" TEXT,
     "address" TEXT,
     "notes" TEXT,
-    "portalEnabled" BOOLEAN NOT NULL DEFAULT false,
+    "createdById" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
@@ -104,6 +114,8 @@ CREATE TABLE "Case" (
     "opposingCounsel" TEXT,
     "filedAt" TIMESTAMP(3),
     "closedAt" TIMESTAMP(3),
+    "createdById" TEXT,
+    "partnerId" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
     "clientId" TEXT NOT NULL,
@@ -117,6 +129,8 @@ CREATE TABLE "CaseAssignment" (
     "caseId" TEXT NOT NULL,
     "userId" TEXT NOT NULL,
     "lead" BOOLEAN NOT NULL DEFAULT false,
+    "assignedById" TEXT,
+    "assignedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "CaseAssignment_pkey" PRIMARY KEY ("id")
 );
@@ -178,6 +192,7 @@ CREATE TABLE "Document" (
     "fileKey" TEXT NOT NULL,
     "mimeType" TEXT NOT NULL,
     "size" INTEGER NOT NULL,
+    "type" TEXT,
     "visibility" "Visibility" NOT NULL DEFAULT 'INTERNAL',
     "caseId" TEXT,
     "clientId" TEXT,
@@ -219,6 +234,20 @@ CREATE TABLE "Note" (
 );
 
 -- CreateTable
+CREATE TABLE "ChecklistItem" (
+    "id" TEXT NOT NULL,
+    "caseId" TEXT NOT NULL,
+    "title" TEXT NOT NULL,
+    "done" BOOLEAN NOT NULL DEFAULT false,
+    "assignedToId" TEXT,
+    "createdById" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "ChecklistItem_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
 CREATE TABLE "TimeEntry" (
     "id" TEXT NOT NULL,
     "userId" TEXT NOT NULL,
@@ -246,6 +275,7 @@ CREATE TABLE "Invoice" (
     "issuedAt" TIMESTAMP(3),
     "dueAt" TIMESTAMP(3),
     "total" DECIMAL(14,2) NOT NULL DEFAULT 0,
+    "createdById" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
@@ -271,9 +301,58 @@ CREATE TABLE "Payment" (
     "amount" DECIMAL(14,2) NOT NULL,
     "method" TEXT,
     "reference" TEXT,
+    "receivedById" TEXT,
     "receivedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "Payment_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "Message" (
+    "id" TEXT NOT NULL,
+    "senderId" TEXT NOT NULL,
+    "receiverId" TEXT NOT NULL,
+    "caseId" TEXT,
+    "body" TEXT NOT NULL,
+    "readAt" TIMESTAMP(3),
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "Message_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "Appointment" (
+    "id" TEXT NOT NULL,
+    "clientId" TEXT,
+    "contactName" TEXT NOT NULL,
+    "contactPhone" TEXT,
+    "withUserId" TEXT,
+    "scheduledAt" TIMESTAMP(3) NOT NULL,
+    "purpose" TEXT,
+    "status" "AppointmentStatus" NOT NULL DEFAULT 'SCHEDULED',
+    "createdById" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "Appointment_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "Intake" (
+    "id" TEXT NOT NULL,
+    "fullName" TEXT NOT NULL,
+    "cnic" TEXT,
+    "phone" TEXT,
+    "email" TEXT,
+    "matterType" TEXT,
+    "summary" TEXT NOT NULL,
+    "status" "IntakeStatus" NOT NULL DEFAULT 'NEW',
+    "createdById" TEXT,
+    "convertedClientId" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "Intake_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -309,6 +388,9 @@ CREATE TABLE "AuditLog" (
 
 -- CreateIndex
 CREATE UNIQUE INDEX "User_email_key" ON "User"("email");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "User_cnic_key" ON "User"("cnic");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "Case_caseNumber_key" ON "Case"("caseNumber");
@@ -347,6 +429,9 @@ CREATE INDEX "Task_assigneeId_status_idx" ON "Task"("assigneeId", "status");
 CREATE INDEX "Note_caseId_idx" ON "Note"("caseId");
 
 -- CreateIndex
+CREATE INDEX "ChecklistItem_caseId_idx" ON "ChecklistItem"("caseId");
+
+-- CreateIndex
 CREATE INDEX "TimeEntry_caseId_idx" ON "TimeEntry"("caseId");
 
 -- CreateIndex
@@ -354,6 +439,18 @@ CREATE INDEX "TimeEntry_userId_date_idx" ON "TimeEntry"("userId", "date");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "Invoice_number_key" ON "Invoice"("number");
+
+-- CreateIndex
+CREATE INDEX "Message_senderId_receiverId_idx" ON "Message"("senderId", "receiverId");
+
+-- CreateIndex
+CREATE INDEX "Message_receiverId_readAt_idx" ON "Message"("receiverId", "readAt");
+
+-- CreateIndex
+CREATE INDEX "Appointment_scheduledAt_idx" ON "Appointment"("scheduledAt");
+
+-- CreateIndex
+CREATE INDEX "Intake_status_idx" ON "Intake"("status");
 
 -- CreateIndex
 CREATE INDEX "MessageLog_status_idx" ON "MessageLog"("status");
@@ -365,13 +462,28 @@ CREATE INDEX "AuditLog_entityType_entityId_idx" ON "AuditLog"("entityType", "ent
 CREATE INDEX "AuditLog_createdAt_idx" ON "AuditLog"("createdAt");
 
 -- AddForeignKey
+ALTER TABLE "User" ADD CONSTRAINT "User_clientId_fkey" FOREIGN KEY ("clientId") REFERENCES "Client"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Client" ADD CONSTRAINT "Client_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Case" ADD CONSTRAINT "Case_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Case" ADD CONSTRAINT "Case_partnerId_fkey" FOREIGN KEY ("partnerId") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "Case" ADD CONSTRAINT "Case_clientId_fkey" FOREIGN KEY ("clientId") REFERENCES "Client"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "CaseAssignment" ADD CONSTRAINT "CaseAssignment_caseId_fkey" FOREIGN KEY ("caseId") REFERENCES "Case"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "CaseAssignment" ADD CONSTRAINT "CaseAssignment_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "CaseAssignment" ADD CONSTRAINT "CaseAssignment_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "CaseAssignment" ADD CONSTRAINT "CaseAssignment_assignedById_fkey" FOREIGN KEY ("assignedById") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "CaseEvent" ADD CONSTRAINT "CaseEvent_caseId_fkey" FOREIGN KEY ("caseId") REFERENCES "Case"("id") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -413,6 +525,15 @@ ALTER TABLE "Note" ADD CONSTRAINT "Note_caseId_fkey" FOREIGN KEY ("caseId") REFE
 ALTER TABLE "Note" ADD CONSTRAINT "Note_authorId_fkey" FOREIGN KEY ("authorId") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "ChecklistItem" ADD CONSTRAINT "ChecklistItem_caseId_fkey" FOREIGN KEY ("caseId") REFERENCES "Case"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "ChecklistItem" ADD CONSTRAINT "ChecklistItem_assignedToId_fkey" FOREIGN KEY ("assignedToId") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "ChecklistItem" ADD CONSTRAINT "ChecklistItem_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "TimeEntry" ADD CONSTRAINT "TimeEntry_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
@@ -420,6 +541,9 @@ ALTER TABLE "TimeEntry" ADD CONSTRAINT "TimeEntry_caseId_fkey" FOREIGN KEY ("cas
 
 -- AddForeignKey
 ALTER TABLE "TimeEntry" ADD CONSTRAINT "TimeEntry_invoiceLineId_fkey" FOREIGN KEY ("invoiceLineId") REFERENCES "InvoiceLine"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Invoice" ADD CONSTRAINT "Invoice_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "Invoice" ADD CONSTRAINT "Invoice_clientId_fkey" FOREIGN KEY ("clientId") REFERENCES "Client"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -431,7 +555,34 @@ ALTER TABLE "Invoice" ADD CONSTRAINT "Invoice_caseId_fkey" FOREIGN KEY ("caseId"
 ALTER TABLE "InvoiceLine" ADD CONSTRAINT "InvoiceLine_invoiceId_fkey" FOREIGN KEY ("invoiceId") REFERENCES "Invoice"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "Payment" ADD CONSTRAINT "Payment_receivedById_fkey" FOREIGN KEY ("receivedById") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "Payment" ADD CONSTRAINT "Payment_invoiceId_fkey" FOREIGN KEY ("invoiceId") REFERENCES "Invoice"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Message" ADD CONSTRAINT "Message_senderId_fkey" FOREIGN KEY ("senderId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Message" ADD CONSTRAINT "Message_receiverId_fkey" FOREIGN KEY ("receiverId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Message" ADD CONSTRAINT "Message_caseId_fkey" FOREIGN KEY ("caseId") REFERENCES "Case"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Appointment" ADD CONSTRAINT "Appointment_clientId_fkey" FOREIGN KEY ("clientId") REFERENCES "Client"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Appointment" ADD CONSTRAINT "Appointment_withUserId_fkey" FOREIGN KEY ("withUserId") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Appointment" ADD CONSTRAINT "Appointment_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Intake" ADD CONSTRAINT "Intake_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Intake" ADD CONSTRAINT "Intake_convertedClientId_fkey" FOREIGN KEY ("convertedClientId") REFERENCES "Client"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "MessageLog" ADD CONSTRAINT "MessageLog_caseId_fkey" FOREIGN KEY ("caseId") REFERENCES "Case"("id") ON DELETE SET NULL ON UPDATE CASCADE;

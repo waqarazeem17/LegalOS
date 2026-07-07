@@ -57,10 +57,13 @@ async function scanHearings() {
     include: { case: { include: { client: true } }, assignedTo: true },
   });
 
+  const firm = await prisma.firmSettings.findUnique({ where: { id: 1 } });
+  const firmName = firm?.name ?? "LegalOS";
+
   for (const h of hearings) {
     const when = fmt(h.date);
     const lawyerMsg = `Reminder: hearing for ${h.case.caseNumber} (${h.case.title}) on ${when} at ${h.court ?? "court"}.${h.purpose ? ` Purpose: ${h.purpose}.` : ""}`;
-    const clientMsg = `Dear ${h.case.client.name}, the next hearing of your case (${h.case.title}) is scheduled on ${when} at ${h.court ?? "court"}. — Demo Law Associates`;
+    const clientMsg = `Dear ${h.case.client.name}, the next hearing of your case (${h.case.title}) is scheduled on ${when} at ${h.court ?? "court"}. — ${firmName}`;
 
     await deliver("EMAIL", h.assignedTo?.email, lawyerMsg, h.caseId);
     await deliver("SMS", h.assignedTo?.phone, lawyerMsg, h.caseId);

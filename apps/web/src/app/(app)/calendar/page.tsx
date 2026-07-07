@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { prisma } from "@legalos/db";
-import { requireUser } from "@/lib/rbac";
+import { caseAccessWhere, requireUser } from "@/lib/rbac";
 import { EmptyState, PageHeader, Tile } from "@/components/ui";
 import { TYPE_TILE } from "@/lib/case-style";
 import { fmtDate, fmtTime } from "@/lib/format";
@@ -13,10 +13,14 @@ function startOfDay(offset = 0) {
 }
 
 export default async function CalendarPage() {
-  await requireUser("case.read");
+  const user = await requireUser("case.read");
 
   const hearings = await prisma.hearing.findMany({
-    where: { date: { gte: startOfDay(0), lt: startOfDay(31) }, status: "SCHEDULED" },
+    where: {
+      date: { gte: startOfDay(0), lt: startOfDay(31) },
+      status: "SCHEDULED",
+      case: caseAccessWhere(user),
+    },
     include: { case: { include: { client: true } }, assignedTo: true },
     orderBy: { date: "asc" },
   });
@@ -69,7 +73,7 @@ export default async function CalendarPage() {
                         <div className="shrink-0 text-right">
                           <div className="text-[15px] font-extrabold text-navy-900">{fmtDate(h.date)}</div>
                           <div className="text-[12.5px] font-bold text-mute-400">
-                            {fmtTime(h.date)} · {h.assignedTo?.name?.split(" ")[0] ?? "Unassigned"}
+                            {fmtTime(h.date)} · {h.assignedTo?.firstName ?? "Unassigned"}
                           </div>
                         </div>
                       </Link>

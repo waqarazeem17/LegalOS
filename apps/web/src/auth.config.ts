@@ -15,15 +15,31 @@ export const authConfig = {
     },
     jwt({ token, user }) {
       if (user) {
-        token.id = (user as { id?: string }).id;
-        token.role = (user as { role?: string }).role;
+        const u = user as {
+          id?: string;
+          role?: string;
+          clientId?: string | null;
+          mustChangePassword?: boolean;
+        };
+        token.id = u.id;
+        token.role = u.role;
+        token.clientId = u.clientId ?? null;
+        token.mustChangePassword = u.mustChangePassword ?? false;
       }
       return token;
     },
     session({ session, token }) {
       if (session.user) {
-        session.user.id = token.id as string;
-        (session.user as { role?: string }).role = token.role as string;
+        const su = session.user as {
+          id?: string;
+          role?: string;
+          clientId?: string | null;
+          mustChangePassword?: boolean;
+        };
+        su.id = token.id as string;
+        su.role = token.role as string;
+        su.clientId = (token.clientId as string | null) ?? null;
+        su.mustChangePassword = Boolean(token.mustChangePassword);
       }
       return session;
     },
