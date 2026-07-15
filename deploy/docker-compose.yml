@@ -4,6 +4,7 @@ services:
   postgres:
     image: postgres:16-alpine
     container_name: legalos-postgres
+    restart: unless-stopped # survive Docker Desktop engine restarts
     environment:
       POSTGRES_USER: legalos
       POSTGRES_PASSWORD: legalos
@@ -22,6 +23,7 @@ services:
   redis:
     image: redis:7-alpine
     container_name: legalos-redis
+    restart: unless-stopped
     ports:
       - "6379:6379"
     volumes:
@@ -30,6 +32,7 @@ services:
   minio:
     image: minio/minio:latest
     container_name: legalos-minio
+    restart: unless-stopped
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: legalos

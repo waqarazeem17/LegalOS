@@ -26,6 +26,7 @@ export type Permission =
   | "time.read"
   | "time.write"
   | "message.use"
+  | "ai.use"
   | "appointment.manage"
   | "intake.manage"
   | "checklist.write"
@@ -41,7 +42,7 @@ const ALL: Permission[] = [
   "note.read", "note.internal.read", "note.write",
   "billing.read", "billing.write",
   "time.read", "time.write",
-  "message.use",
+  "message.use", "ai.use",
   "appointment.manage", "intake.manage",
   "checklist.write",
   "audit.read", "settings.manage",
@@ -61,7 +62,7 @@ const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     "note.read", "note.internal.read", "note.write",
     "billing.read",
     "time.read", "time.write",
-    "message.use",
+    "message.use", "ai.use",
     "checklist.write",
   ],
 
@@ -73,7 +74,7 @@ const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     "document.read", "document.write",
     "note.read", "note.internal.read", "note.write",
     "time.read", "time.write",
-    "message.use",
+    "message.use", "ai.use",
     "checklist.write",
   ],
 
@@ -86,7 +87,7 @@ const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     "note.read", "note.internal.read", "note.write",
     "time.read", "time.write",
     "checklist.write",
-    "message.use",
+    "message.use", "ai.use",
   ],
 
   // Front desk: clients, appointments, intakes, basic case lookup.

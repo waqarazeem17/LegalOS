@@ -20,11 +20,29 @@ import {
 import { uploadDocument } from "@/lib/doc-actions";
 import { addChecklistItem, toggleChecklistItem } from "@/lib/checklist-actions";
 import { logTime } from "@/lib/time-actions";
+import { generateCaseSummary } from "@/lib/ai-actions";
 import { Badge, Card, EmptyState, Field, PageHeader, SubmitButton, inputCls } from "@/components/ui";
 import { fmtDate, fmtDateTime, relativeDays, userName } from "@/lib/format";
 
 function pkr(n: number | string): string {
   return `Rs ${Number(n).toLocaleString("en-PK")}`;
+}
+
+// Minimal markdown renderer for AI briefs (bold + paragraphs/bullets only).
+function AiBrief({ text }: { text: string }) {
+  const renderLine = (line: string, key: number) => {
+    const parts = line.split(/\*\*(.+?)\*\*/g);
+    return (
+      <p key={key} className={`text-[13.5px] font-semibold leading-relaxed text-navy-700 ${line.startsWith("-") || line.startsWith("•") ? "pl-3" : ""}`}>
+        {parts.map((p, i) => (i % 2 === 1 ? <strong key={i} className="font-extrabold text-navy-900">{p}</strong> : p))}
+      </p>
+    );
+  };
+  return (
+    <div className="space-y-1.5">
+      {text.split("\n").filter((l) => l.trim()).map(renderLine)}
+    </div>
+  );
 }
 
 const EVENT_ICONS: Record<string, string> = {
@@ -52,9 +70,13 @@ function prettySize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export default async function CaseDetailPage(props: { params: Promise<{ id: string }> }) {
+export default async function CaseDetailPage(props: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ aiError?: string }>;
+}) {
   const user = await requireUser("case.read");
   const { id } = await props.params;
+  const { aiError } = await props.searchParams;
 
   const canNotes = roleHas(user.role, "note.read");
   const canDocs = roleHas(user.role, "document.read");
@@ -66,6 +88,7 @@ export default async function CaseDetailPage(props: { params: Promise<{ id: stri
   const canAssign = roleHas(user.role, "case.assign");
   const canTimeRead = roleHas(user.role, "time.read");
   const canTimeWrite = roleHas(user.role, "time.write");
+  const canAi = roleHas(user.role, "ai.use");
   const isClient = user.role === "CLIENT";
 
   // Access-scoped fetch: 404s when this user cannot reach the case.
@@ -112,6 +135,11 @@ export default async function CaseDetailPage(props: { params: Promise<{ id: stri
         })
       : Promise.resolve([]),
   ]);
+
+  const aiEnabled = canAi
+    ? (await prisma.firmSettings.findUnique({ where: { id: 1 }, select: { aiProvider: true } }))
+        ?.aiProvider !== "NONE"
+    : false;
 
   const c = { ...caseRecord, notes, documents, checklist, timeEntries };
 
@@ -224,6 +252,57 @@ export default async function CaseDetailPage(props: { params: Promise<{ id: stri
 
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="space-y-6">
+          {/* ── AI case brief ── */}
+          {canAi && (
+            <Card className="border-azure-100 bg-gradient-to-br from-azure-50/60 to-white">
+              <div className="flex items-center justify-between border-b border-azure-100/70 px-6 py-4">
+                <span className="text-[17px] font-extrabold tracking-tight text-navy-900">
+                  ✨ AI case brief
+                </span>
+                {c.aiSummaryAt && (
+                  <span className="text-[11px] font-bold text-mute-400">
+                    generated {fmtDateTime(c.aiSummaryAt)}
+                  </span>
+                )}
+              </div>
+              <div className="px-6 py-5">
+                {aiError && (
+                  <p className="anim-fade-up mb-4 flex items-center gap-2 rounded-2xl bg-amber-50 px-4 py-3 text-sm font-bold text-amber-700">
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-500 text-[11px] text-white">!</span>
+                    {aiError}
+                  </p>
+                )}
+                {!aiEnabled ? (
+                  <p className="text-sm font-semibold text-mute-400">
+                    AI is not configured for this firm yet
+                    {user.role === "ADMIN" ? (
+                      <> — set it up in <Link href="/settings" className="font-extrabold text-azure-600 hover:text-azure-700">Settings</Link>.</>
+                    ) : (
+                      " — ask your administrator to enable it in Settings."
+                    )}
+                  </p>
+                ) : c.aiSummary ? (
+                  <AiBrief text={c.aiSummary} />
+                ) : (
+                  <p className="text-sm font-semibold text-mute-400">
+                    Generate a structured brief of this case — summary, posture, key
+                    dates, action items, and risks — from the file below.
+                  </p>
+                )}
+
+                {aiEnabled && (
+                  <form action={generateCaseSummary} className="mt-4 flex items-center gap-3">
+                    <input type="hidden" name="caseId" value={c.id} />
+                    <SubmitButton>{c.aiSummary ? "↻ Regenerate brief" : "✨ Generate brief"}</SubmitButton>
+                    <span className="text-[11.5px] font-bold text-mute-400">
+                      AI output is a draft — verify before relying on it.
+                    </span>
+                  </form>
+                )}
+              </div>
+            </Card>
+          )}
+
           {/* ── Timeline (internal staff only) ── */}
           {canTimeline && (
             <Card>

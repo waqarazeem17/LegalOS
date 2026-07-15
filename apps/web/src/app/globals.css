@@ -34,6 +34,15 @@
   --color-tile-red: #f4587a;
   --color-tile-teal: #1fbfa8;
 
+  /* chart-safe categorical (validated: lightness band + CVD + chroma floor) */
+  --color-chart-blue: #12a4ed;
+  --color-chart-purple: #b52bd0;
+  --color-chart-orange: #c9770f; /* darker than tile-orange — tile-orange fails the chart lightness band */
+  --color-chart-red: #f4587a;
+  --color-chart-teal: #1fbfa8;
+  --color-chart-amber: #d97706;
+  --color-chart-slate: #94a3b8;
+
   --font-sans: var(--font-nunito), ui-sans-serif, system-ui, sans-serif;
 
   --shadow-panel: 0 20px 60px -20px rgb(22 24 29 / 0.45);

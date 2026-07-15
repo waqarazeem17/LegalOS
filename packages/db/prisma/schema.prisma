@@ -146,6 +146,12 @@ enum IntakeStatus {
   REJECTED
 }
 
+enum AiProvider {
+  NONE
+  GROQ
+  OLLAMA
+}
+
 // ─────────────────────────────────────────────────────────── firm ──
 
 model FirmSettings {
@@ -157,8 +163,15 @@ model FirmSettings {
   casePrefix String   @default("CASE")
   timezone   String   @default("Asia/Karachi")
   currency   String   @default("PKR")
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+
+  // AI configuration — chosen and managed by the Admin only.
+  aiProvider AiProvider @default(NONE)
+  aiApiKey   String? // AES-256-GCM encrypted (never stored in plaintext)
+  aiModel    String? // e.g. "llama-3.3-70b-versatile" (Groq) / "llama3.1:8b" (Ollama)
+  aiBaseUrl  String? // Ollama endpoint, e.g. "http://localhost:11434"
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
 
 // ─────────────────────────────────────────────────────────── people ──
@@ -203,6 +216,7 @@ model User {
   intakesCreated      Intake[]         @relation("IntakeCreator")
   checklistAssigned   ChecklistItem[]  @relation("ChecklistAssignee")
   checklistCreated    ChecklistItem[]  @relation("ChecklistCreator")
+  aiUsage             AiUsage[]
 }
 
 model Client {
@@ -245,6 +259,8 @@ model Case {
   opposingCounsel String?
   filedAt         DateTime?
   closedAt        DateTime?
+  aiSummary       String? // last AI-generated case summary (draft aid, human-reviewed)
+  aiSummaryAt     DateTime?
   createdById     String?
   createdBy       User?      @relation("CaseCreator", fields: [createdById], references: [id])
   partnerId       String? // supervising partner
@@ -570,6 +586,28 @@ model MessageLog {
   case Case? @relation(fields: [caseId], references: [id], onDelete: SetNull)
 
   @@index([status])
+}
+
+// ─────────────────────────────────────────────────────────── AI usage ──
+
+model AiUsage {
+  id               String   @id @default(cuid())
+  userId           String?
+  feature          String // "case.summary", "draft", …
+  provider         String // GROQ / OLLAMA
+  model            String
+  promptTokens     Int      @default(0)
+  completionTokens Int      @default(0)
+  durationMs       Int      @default(0)
+  caseId           String?
+  ok               Boolean  @default(true)
+  error            String?
+  createdAt        DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([createdAt])
+  @@index([userId])
 }
 
 // ─────────────────────────────────────────────────────────── audit ──
